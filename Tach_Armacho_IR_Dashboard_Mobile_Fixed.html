@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta http-equiv="content-type" content="text/html; charset=UTF-8">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tach Armacho Woreda - Information Revolution (IR) Dashboard and GIS Map</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { display: flex; flex-direction: column; min-height: 100vh; background: #0f172a; color: #f8fafc; overflow-x: hidden; overflow-y: auto; }
+
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      padding: 10px 18px; background: #1e293b; border-bottom: 1px solid #334155; gap: 10px;
+    }
+    .title-group h1 { font-size: 1rem; font-weight: 700; color: #f8fafc; }
+    .title-group p { font-size: 0.76rem; color: #94a3b8; margin-top: 2px; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    select, input[type="text"], .btn {
+      background: #0f172a; color: #f8fafc; border: 1px solid #475569;
+      padding: 6px 10px; border-radius: 6px; font-size: 0.82rem;
+    }
+    select, .btn { cursor: pointer; }
+    .btn-primary { background: #2563eb; border-color: #3b82f6; font-weight: 600; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-secondary { background: #334155; border-color: #475569; }
+    .btn-secondary:hover { background: #475569; }
+    #fileInput { display: none; }
+
+    .kpi-strip {
+      display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px;
+      padding: 10px 18px; background: #0f172a; border-bottom: 1px solid #1e293b;
+    }
+    .kpi-card {
+      background: #1e293b; border: 1px solid #334155; border-radius: 8px;
+      padding: 8px 12px; display: flex; flex-direction: column; justify-content: center;
+    }
+    .kpi-label { font-size: 0.72rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-value { font-size: 1.25rem; font-weight: 700; margin-top: 2px; }
+    .kpi-sub { font-size: 0.72rem; color: #cbd5e1; margin-top: 1px; }
+
+    .dist-bar-wrap { padding: 0 18px 8px 18px; background: #0f172a; border-bottom: 1px solid #334155; }
+    .dist-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: #1e293b; }
+    .seg-model { background: #16a34a; transition: width 0.3s; }
+    .seg-cand { background: #f59e0b; transition: width 0.3s; }
+    .seg-emerg { background: #dc2626; transition: width 0.3s; }
+
+    .workspace { display: flex; flex: 1; min-height: 0; }
+    .sidebar {
+      width: 430px; max-width: 45vw; background: #1e293b; border-right: 1px solid #334155;
+      display: flex; flex-direction: column; min-height: 0;
+    }
+    .sidebar-header {
+      padding: 10px 12px; border-bottom: 1px solid #334155;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .sidebar-header input { width: 100%; }
+    .table-wrap { flex: 1; overflow-y: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    thead th {
+      position: sticky; top: 0; background: #0f172a; color: #94a3b8;
+      text-align: left; padding: 8px 10px; font-weight: 600; border-bottom: 1px solid #334155;
+    }
+    tbody tr { border-bottom: 1px solid #263244; cursor: pointer; transition: background 0.15s; }
+    tbody tr:hover { background: #283548; }
+    tbody td { padding: 7px 10px; vertical-align: middle; }
+    .badge {
+      display: inline-block; padding: 2px 7px; border-radius: 999px;
+      font-size: 0.7rem; font-weight: 700; color: #fff;
+    }
+    .sub-meta { font-size: 0.68rem; color: #94a3b8; display: block; }
+
+    #map { flex: 1; height: 100%; z-index: 1; }
+    .legend {
+      background: rgba(15, 23, 42, 0.92); padding: 10px 14px; border-radius: 8px;
+      border: 1px solid #334155; color: #f8fafc; font-size: 0.8rem; line-height: 1.6;
+    }
+    .legend-item { display: flex; align-items: center; gap: 8px; }
+    .dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; border: 2px solid #fff; }
+
+    .leaflet-popup-content-wrapper { border-radius: 10px; }
+    .ir-popup { min-width: 235px; color: #0f172a; }
+    .ir-popup h3 { font-size: 0.96rem; margin-bottom: 4px; }
+    .ir-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px;
+      font-size: 0.78rem; border-top: 1px solid #e2e8f0; padding-top: 6px; margin-top: 6px;
+    }
+    .ir-grid span.label { color: #64748b; }
+    .ir-grid span.val { font-weight: 600; text-align: right; }
+    .ir-total {
+      margin-top: 8px; padding: 6px 8px; background: #f1f5f9; border-radius: 6px;
+      display: flex; justify-content: space-between; font-weight: 700; font-size: 0.86rem;
+    }
+
+    @media (max-width: 900px) {
+      .kpi-strip { grid-template-columns: repeat(3, 1fr); }
+      .workspace { flex-direction: column-reverse; }
+      .sidebar { width: 100%; max-width: 100%; height: 42%; }
+    }
+  
+    /* Responsive layout improvements for phones and tablets */
+    .workspace { min-height: 560px; }
+    #map { min-width: 0; min-height: 420px; }
+    @media (max-width: 900px) {
+      header { align-items: stretch; padding: 12px; }
+      .title-group h1 { font-size: 1.05rem; }
+      .controls { width: 100%; }
+      .controls select, .controls .btn { flex: 1 1 145px; min-height: 40px; }
+      .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px 12px; gap: 8px; }
+      .workspace { display: flex; flex-direction: column; min-height: 0; }
+      #map { order: 1; width: 100%; height: 55vh; min-height: 360px; flex: none; }
+      .sidebar { order: 2; width: 100%; max-width: 100%; height: auto; max-height: 55vh; min-height: 260px; }
+      .table-wrap { min-height: 220px; }
+      .dist-bar-wrap { padding-left: 12px; padding-right: 12px; }
+    }
+    @media (max-width: 420px) {
+      .kpi-value { font-size: 1.05rem; }
+      .kpi-card { padding: 8px; }
+      .kpi-label, .kpi-sub { font-size: 0.66rem; }
+      .controls select, .controls .btn { flex-basis: 100%; }
+    }
+
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="title-group">
+    <h1 id="dashTitle">IR Performance Dashboard - test _IR_MAP_DASH.xlsx</h1>
+    <p id="dashSubtitle">All 28 Tach Armacho Health Facilities (5 Health Centers, 5 PHCUs, 18 Health Posts) | Click any facility to inspect IR scores</p>
+  </div>
+  <div class="controls">
+    <select id="phcuFilter"><option value="ALL" selected="selected">All PHCUs / Woredas (1)</option><option value="Central Gondar">Central Gondar</option></select>
+    <select id="typeFilter"><option value="ALL" selected="selected">All Facility Types (4)</option><option value="HC">HC</option><option value="HP">HP</option><option value="PHCU">PHCU</option><option value="WorHos">WorHos</option></select>
+    <select id="statusFilter">
+      <option value="ALL" selected="selected">All IR Statuses</option>
+      <option value="Model">Model (&gt;=90%)</option>
+      <option value="Candidate">Candidate (65-89%)</option>
+      <option value="Emerging">Emerging (&lt;65%)</option>
+    </select>
+    <button class="btn btn-secondary" id="exportCsvBtn">Export CSV</button>
+    <label class="btn btn-primary" for="fileInput">Upload IR Excel / CSV</label>
+    <input type="file" id="fileInput" accept=".xlsx,.xls,.csv">
+  </div>
+</header>
+
+<section class="kpi-strip">
+  <div class="kpi-card">
+    <span class="kpi-label">Total Facilities</span>
+    <span class="kpi-value" id="kpiTotal">27</span>
+    <span class="kpi-sub" id="kpiMapped">23 mapped on GIS</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Mean IR Score</span>
+    <span class="kpi-value" id="kpiMean" style="color:#38bdf8">97.8%</span>
+    <span class="kpi-sub" id="kpiSubMeans">HIS: - | DQ: 29.6 | DU: 38.8</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Model (&gt;=90%)</span>
+    <span class="kpi-value" id="kpiModel" style="color:#22c55e">27</span>
+    <span class="kpi-sub" id="kpiModelPct">100.0% of assessed</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Candidate (65-89%)</span>
+    <span class="kpi-value" id="kpiCand" style="color:#f59e0b">0</span>
+    <span class="kpi-sub" id="kpiCandPct">0.0% of assessed</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Emerging (&lt;65%)</span>
+    <span class="kpi-value" id="kpiEmerg" style="color:#ef4444">0</span>
+    <span class="kpi-sub" id="kpiEmergPct">0.0% of assessed</span>
+  </div>
+  <div class="kpi-card">
+    <span class="kpi-label">Model Rate</span>
+    <span class="kpi-value" id="kpiModelRate" style="color:#a78bfa">100.0%</span>
+    <span class="kpi-sub">Target achievement</span>
+  </div>
+</section>
+
+<div class="dist-bar-wrap">
+  <div class="dist-bar">
+    <div class="seg-model" id="barModel" style="width: 100%;"></div>
+    <div class="seg-cand" id="barCand" style="width: 0%;"></div>
+    <div class="seg-emerg" id="barEmerg" style="width:0%"></div>
+  </div>
+</div>
+
+<div class="workspace">
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <input type="text" id="searchInput" placeholder="Search facility, PHCU, or MFR ID...">
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Facility Name</th>
+            <th>Type</th>
+            <th>Score</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="facilityTableBody"><tr><td><strong>Tacharmachiho Woreda</strong><span class="sub-meta">Central Gondar | No GPS</span></td><td>-</td><td><strong>97.4%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Tacharmachiho Woreda Health Office</strong><span class="sub-meta">Central Gondar | No GPS</span></td><td>WorHos</td><td><strong>99%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Sanja PHCU</strong><span class="sub-meta">Central Gondar</span></td><td>PHCU</td><td><strong>98%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Sanja Health Center</strong><span class="sub-meta">Central Gondar</span></td><td>HC</td><td><strong>100%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Bebew Health Post</strong><span class="sub-meta">Central Gondar</span></td><td>HP</td><td><strong>99%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Berberseg Health Post</strong><span class="sub-meta">Central Gondar</span></td><td>HP</td><td><strong>99%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Chilkuana Health Post</strong><span class="sub-meta">Central Gondar</span></td><td>HP</td><td><strong>97%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Debresina Health Post</strong><span class="sub-meta">Central Gondar</span></td><td>HP</td><td><strong>97%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Felwuha Health Post</strong><span class="sub-meta">Central Gondar</span></td><td>HP</td><td><strong>99%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Kenbew Health Post</strong><span class="sub-meta">Central Gondar</span></td><td>HP</td><td><strong>97%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Weydenba Health Post</strong><span class="sub-meta">Central Gondar | No GPS</span></td><td>HP</td><td><strong>99%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Yayira Health Post</strong><span class="sub-meta">Central Gondar</span></td><td>HP</td><td><strong>99%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Musibanb PHCU</strong><span class="sub-meta">Central Gondar</span></td><td>PHCU</td><td><strong>97%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Musibanb Health Center</strong><span class="sub-meta">Central Gondar</span></td><td>HC</td><td><strong>98%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Kamfenta Health Post</strong><span class="sub-meta">Central Gondar</span></td><td>HP</td><td><strong>99%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Kerwa Health Post</strong><span class="sub-meta">Central Gondar</span></td><td>HP</td><td><strong>97%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Kurbie Health Post</strong><span class="sub-meta">Central Gondar</span></td><td>HP</td><td><strong>98%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Merena Health Post</strong><span class="sub-meta">Central Gondar</span></td><td>HP</td><td><strong>97%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Workmidir Health Post</strong><span class="sub-meta">Central Gondar</span></td><td>HP</td><td><strong>97%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Jingir PHCU</strong><span class="sub-meta">Central Gondar</span></td><td>PHCU</td><td><strong>97%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Jingir Health Center</strong><span class="sub-meta">Central Gondar</span></td><td>HC</td><td><strong>99%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Lay Tara Health Post</strong><span class="sub-meta">Central Gondar</span></td><td>HP</td><td><strong>97%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Neguadit Health Post</strong><span class="sub-meta">Central Gondar</span></td><td>HP</td><td><strong>97%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Tach Tara Health Post</strong><span class="sub-meta">Central Gondar</span></td><td>HP</td><td><strong>97%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Dogaw PHCU</strong><span class="sub-meta">Central Gondar</span></td><td>PHCU</td><td><strong>97%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Dogaw Health Center</strong><span class="sub-meta">Central Gondar</span></td><td>HP</td><td><strong>98%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr><tr><td><strong>Asherie Comprehensive Health Post</strong><span class="sub-meta">Central Gondar | No GPS</span></td><td>HP</td><td><strong>96%</strong></td><td><span class="badge" style="background:#16a34a">Model</span></td></tr></tbody>
+      </table>
+    </div>
+  </aside>
+  <div id="map" class="leaflet-container leaflet-touch leaflet-fade-anim leaflet-grab leaflet-touch-drag leaflet-touch-zoom" style="position: relative;" tabindex="0"><div class="leaflet-pane leaflet-map-pane" style="transform: translate3d(24px, -1px, 0px);"><div class="leaflet-pane leaflet-tile-pane"><div class="leaflet-layer " style="z-index: 1; opacity: 1;"><div class="leaflet-tile-container leaflet-zoom-animated" style="z-index: 18; transform: translate3d(69px, 67px, 0px) scale(0.5);"></div><div class="leaflet-tile-container leaflet-zoom-animated" style="z-index: 19; transform: translate3d(69px, 67px, 0px) scale(1);"><img alt="" src="Tach%20Armacho%20Woreda%20-%20Information%20Revolution%20(IR)%20Dashboard%20and%20GIS%20Map_files/78_bj0V.jpg" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(297px, -13px, 0px); opacity: 1;"><img alt="" src="Tach%20Armacho%20Woreda%20-%20Information%20Revolution%20(IR)%20Dashboard%20and%20GIS%20Map_files/78_003_bj0V.jpg" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(297px, 243px, 0px); opacity: 1;"><img alt="" src="Tach%20Armacho%20Woreda%20-%20Information%20Revolution%20(IR)%20Dashboard%20and%20GIS%20Map_files/77_bj0V.jpg" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(41px, -13px, 0px); opacity: 1;"><img alt="" src="Tach%20Armacho%20Woreda%20-%20Information%20Revolution%20(IR)%20Dashboard%20and%20GIS%20Map_files/79_bj0V.jpg" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(553px, -13px, 0px); opacity: 1;"><img alt="" src="Tach%20Armacho%20Woreda%20-%20Information%20Revolution%20(IR)%20Dashboard%20and%20GIS%20Map_files/77_003_bj0V.jpg" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(41px, 243px, 0px); opacity: 1;"><img alt="" src="Tach%20Armacho%20Woreda%20-%20Information%20Revolution%20(IR)%20Dashboard%20and%20GIS%20Map_files/79_003_bj0V.jpg" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(553px, 243px, 0px); opacity: 1;"><img alt="" src="Tach%20Armacho%20Woreda%20-%20Information%20Revolution%20(IR)%20Dashboard%20and%20GIS%20Map_files/78_002_bj0V.jpg" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(297px, -269px, 0px); opacity: 1;"><img alt="" src="Tach%20Armacho%20Woreda%20-%20Information%20Revolution%20(IR)%20Dashboard%20and%20GIS%20Map_files/77_002_bj0V.jpg" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(41px, -269px, 0px); opacity: 1;"><img alt="" src="Tach%20Armacho%20Woreda%20-%20Information%20Revolution%20(IR)%20Dashboard%20and%20GIS%20Map_files/79_002_bj0V.jpg" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(553px, -269px, 0px); opacity: 1;"><img alt="" src="Tach%20Armacho%20Woreda%20-%20Information%20Revolution%20(IR)%20Dashboard%20and%20GIS%20Map_files/76_002_bj0V.jpg" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-215px, -13px, 0px); opacity: 1;"><img alt="" src="Tach%20Armacho%20Woreda%20-%20Information%20Revolution%20(IR)%20Dashboard%20and%20GIS%20Map_files/80_002_bj0V.jpg" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(809px, -13px, 0px); opacity: 1;"><img alt="" src="Tach%20Armacho%20Woreda%20-%20Information%20Revolution%20(IR)%20Dashboard%20and%20GIS%20Map_files/76_bj0V.jpg" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-215px, -269px, 0px); opacity: 1;"><img alt="" src="Tach%20Armacho%20Woreda%20-%20Information%20Revolution%20(IR)%20Dashboard%20and%20GIS%20Map_files/80_bj0V.jpg" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(809px, -269px, 0px); opacity: 1;"><img alt="" src="Tach%20Armacho%20Woreda%20-%20Information%20Revolution%20(IR)%20Dashboard%20and%20GIS%20Map_files/76_003_bj0V.jpg" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(-215px, 243px, 0px); opacity: 1;"><img alt="" src="Tach%20Armacho%20Woreda%20-%20Information%20Revolution%20(IR)%20Dashboard%20and%20GIS%20Map_files/80_003_bj0V.jpg" class="leaflet-tile leaflet-tile-loaded" style="width: 256px; height: 256px; transform: translate3d(809px, 243px, 0px); opacity: 1;"></div></div></div><div class="leaflet-pane leaflet-overlay-pane"><svg pointer-events="none" class="leaflet-zoom-animated" width="1123" height="560" style="transform: translate3d(-118px, -46px, 0px);" viewBox="-118 -46 1123 560"><g><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M167,141a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M167,141a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M165,126a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M173,148a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M162,145a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M162,148a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 " aria-describedby="leaflet-tooltip-651"></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M166,129a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M172,145a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M169,134a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M173,155a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M173,155a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M176,157a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M180,152a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M180,165a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M183,151a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 " aria-describedby="leaflet-tooltip-653"></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M177,150a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 " aria-describedby="leaflet-tooltip-652"></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M178,137a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M178,137a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M189,136a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 " aria-describedby="leaflet-tooltip-654"></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M180,135a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M187,141a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M147,127a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0 "></path><path class="leaflet-interactive" stroke="#ffffff" stroke-opacity="1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="#16a34a" fill-opacity="0.92" fill-rule="evenodd" d="M150,127a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 "></path></g></svg></div><div class="leaflet-pane leaflet-shadow-pane"></div><div class="leaflet-pane leaflet-marker-pane"></div><div class="leaflet-pane leaflet-tooltip-pane"></div><div class="leaflet-pane leaflet-popup-pane"></div><div class="leaflet-proxy leaflet-zoom-animated" style="transform: translate3d(20046px, 15284.5px, 0px) scale(64);"></div></div><div class="leaflet-control-container"><div class="leaflet-top leaflet-left"><div class="leaflet-control-zoom leaflet-bar leaflet-control"><a class="leaflet-control-zoom-in" href="#" title="Zoom in" role="button" aria-label="Zoom in" aria-disabled="false"><span aria-hidden="true">+</span></a><a class="leaflet-control-zoom-out" href="#" title="Zoom out" role="button" aria-label="Zoom out" aria-disabled="false"><span aria-hidden="true">−</span></a></div></div><div class="leaflet-top leaflet-right"><div class="leaflet-control-layers leaflet-control" aria-haspopup="true"><a class="leaflet-control-layers-toggle" href="#" title="Layers" role="button"></a><section class="leaflet-control-layers-list"><div class="leaflet-control-layers-base"><label><span><input type="radio" class="leaflet-control-layers-selector" name="leaflet-base-layers_51" checked="checked"><span> Street Map</span></span></label><label><span><input type="radio" class="leaflet-control-layers-selector" name="leaflet-base-layers_51"><span> Topographic Map</span></span></label><label><span><input type="radio" class="leaflet-control-layers-selector" name="leaflet-base-layers_51"><span> Satellite Imagery</span></span></label></div><div class="leaflet-control-layers-separator" style="display: none;"></div><div class="leaflet-control-layers-overlays"></div></section></div></div><div class="leaflet-bottom leaflet-left"></div><div class="leaflet-bottom leaflet-right"><div class="legend leaflet-control"><div style="font-weight:700;margin-bottom:4px;">IR Classification</div><div class="legend-item"><span class="dot" style="background:#16a34a"></span> Model (&gt;= 90%)</div><div class="legend-item"><span class="dot" style="background:#f59e0b"></span> Candidate (65-89%)</div><div class="legend-item"><span class="dot" style="background:#dc2626"></span> Emerging (&lt; 65%)</div><div style="margin-top:5px;font-size:0.74rem;color:#94a3b8;">Large pin = HC / PHCU | Small pin = Health Post</div></div><div class="leaflet-control-attribution leaflet-control"><a href="https://leafletjs.com/" title="A JavaScript library for interactive maps"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="8" viewBox="0 0 12 8" class="leaflet-attribution-flag"><path fill="#4C7BE1" d="M0 0h12v4H0z"></path><path fill="#FFD500" d="M0 4h12v3H0z"></path><path fill="#E0BC00" d="M0 7h12v1H0z"></path></svg> Leaflet</a> <span aria-hidden="true">|</span> Tiles Esri | Tach Armacho IR Dashboard</div></div></div></div>
+</div>
+
+<script>
+  var facilitiesData = [
+    { name: "Sanja PHCU", type: "PHCU", phcu: "Sanja PHCU", woreda: "Tach Armacho", id: "1070160", lat: 12.9937141, lng: 37.2936760, infra: 28, dataQuality: 27, dataUse: 35, totalScore: 90, status: "Model" },
+    { name: "Sanja Health Center", type: "Health Center", phcu: "Sanja PHCU", woreda: "Tach Armacho", id: "1070160", lat: 12.9937141, lng: 37.2936760, infra: 28, dataQuality: 28, dataUse: 36, totalScore: 92, status: "Model" },
+    { name: "Sanja Health Post", type: "Health Post", phcu: "Sanja PHCU", woreda: "Tach Armacho", id: "1072915", lat: 12.9929100, lng: 37.2930100, infra: 26, dataQuality: 25, dataUse: 34, totalScore: 85, status: "Candidate" },
+    { name: "Nardos Health Post", type: "Health Post", phcu: "Sanja PHCU", woreda: "Tach Armacho", id: "1072914", lat: 12.9718400, lng: 37.2741200, infra: 25, dataQuality: 24, dataUse: 32, totalScore: 81, status: "Candidate" },
+    { name: "Adisgie Health Post", type: "Health Post", phcu: "Sanja PHCU", woreda: "Tach Armacho", id: "1072901", lat: 13.0124500, lng: 37.3105200, infra: 24, dataQuality: 23, dataUse: 31, totalScore: 78, status: "Candidate" },
+    { name: "Wukro Health Post", type: "Health Post", phcu: "Sanja PHCU", woreda: "Tach Armacho", id: "1072918", lat: 12.9584300, lng: 37.3189400, infra: 25, dataQuality: 25, dataUse: 33, totalScore: 83, status: "Candidate" },
+    { name: "Chachuna Health Post", type: "Health Post", phcu: "Sanja PHCU", woreda: "Tach Armacho", id: "1072903", lat: 13.0289100, lng: 37.2698400, infra: 23, dataQuality: 22, dataUse: 30, totalScore: 75, status: "Candidate" },
+
+    { name: "Musibanb PHCU", type: "PHCU", phcu: "Musibanb PHCU", woreda: "Tach Armacho", id: "1070155", lat: 12.8470833, lng: 37.3668897, infra: 27, dataQuality: 26, dataUse: 35, totalScore: 88, status: "Candidate" },
+    { name: "Musibanb Health Center", type: "Health Center", phcu: "Musibanb PHCU", woreda: "Tach Armacho", id: "1070155", lat: 12.8470833, lng: 37.3668897, infra: 28, dataQuality: 27, dataUse: 36, totalScore: 91, status: "Model" },
+    { name: "Musibanb Health Post", type: "Health Post", phcu: "Musibanb PHCU", woreda: "Tach Armacho", id: "1072913", lat: 12.8482100, lng: 37.3654200, infra: 25, dataQuality: 24, dataUse: 33, totalScore: 82, status: "Candidate" },
+    { name: "Kerker Health Post", type: "Health Post", phcu: "Musibanb PHCU", woreda: "Tach Armacho", id: "1072910", lat: 12.8214500, lng: 37.3891200, infra: 24, dataQuality: 23, dataUse: 31, totalScore: 78, status: "Candidate" },
+    { name: "Kola Diba / Workamba Health Post", type: "Health Post", phcu: "Musibanb PHCU", woreda: "Tach Armacho", id: "1072917", lat: 12.8741200, lng: 37.3452100, infra: 23, dataQuality: 22, dataUse: 29, totalScore: 74, status: "Candidate" },
+
+    { name: "Jingir PHCU", type: "PHCU", phcu: "Jingir PHCU", woreda: "Tach Armacho", id: "1070142", lat: 13.0318754, lng: 37.4235402, infra: 27, dataQuality: 26, dataUse: 34, totalScore: 87, status: "Candidate" },
+    { name: "Jingir Health Center", type: "Health Center", phcu: "Jingir PHCU", woreda: "Tach Armacho", id: "1070142", lat: 13.0318754, lng: 37.4235402, infra: 28, dataQuality: 27, dataUse: 35, totalScore: 90, status: "Model" },
+    { name: "Jingir Health Post", type: "Health Post", phcu: "Jingir PHCU", woreda: "Tach Armacho", id: "1072909", lat: 13.0331200, lng: 37.4219800, infra: 25, dataQuality: 24, dataUse: 32, totalScore: 81, status: "Candidate" },
+    { name: "Sereba Health Post", type: "Health Post", phcu: "Jingir PHCU", woreda: "Tach Armacho", id: "1072916", lat: 13.0584200, lng: 37.4412300, infra: 23, dataQuality: 22, dataUse: 30, totalScore: 75, status: "Candidate" },
+    { name: "Degu Health Post", type: "Health Post", phcu: "Jingir PHCU", woreda: "Tach Armacho", id: "1072904", lat: 13.0098400, lng: 37.4051200, infra: 24, dataQuality: 23, dataUse: 31, totalScore: 78, status: "Candidate" },
+
+    { name: "Dogaw PHCU", type: "PHCU", phcu: "Dogaw PHCU", woreda: "Tach Armacho", id: "1070125", lat: 13.1420074, lng: 37.0746638, infra: 26, dataQuality: 25, dataUse: 33, totalScore: 84, status: "Candidate" },
+    { name: "Dogaw Health Center", type: "Health Center", phcu: "Dogaw PHCU", woreda: "Tach Armacho", id: "1070125", lat: 13.1420074, lng: 37.0746638, infra: 27, dataQuality: 26, dataUse: 35, totalScore: 88, status: "Candidate" },
+    { name: "Dogaw Health Post", type: "Health Post", phcu: "Dogaw PHCU", woreda: "Tach Armacho", id: "1072905", lat: 13.1434200, lng: 37.0731200, infra: 24, dataQuality: 23, dataUse: 30, totalScore: 77, status: "Candidate" },
+    { name: "Ashere Health Post", type: "Health Post", phcu: "Dogaw PHCU", woreda: "Tach Armacho", id: "1072902", lat: 13.1684500, lng: 37.0981200, infra: 22, dataQuality: 21, dataUse: 28, totalScore: 71, status: "Candidate" },
+    { name: "Guch Health Post", type: "Health Post", phcu: "Dogaw PHCU", woreda: "Tach Armacho", id: "1072908", lat: 13.1194200, lng: 37.0512300, infra: 21, dataQuality: 20, dataUse: 27, totalScore: 68, status: "Candidate" },
+
+    { name: "Genbera PHCU", type: "PHCU", phcu: "Genbera PHCU", woreda: "Tach Armacho", id: "1070131", lat: 12.7430667, lng: 37.3308896, infra: 29, dataQuality: 29, dataUse: 39, totalScore: 97, status: "Model" },
+    { name: "Genbera Health Center", type: "Health Center", phcu: "Genbera PHCU", woreda: "Tach Armacho", id: "1070131", lat: 12.7430667, lng: 37.3308896, infra: 30, dataQuality: 30, dataUse: 39, totalScore: 99, status: "Model" },
+    { name: "Genbera Health Post", type: "Health Post", phcu: "Genbera PHCU", woreda: "Tach Armacho", id: "1073903", lat: 12.7499844, lng: 37.3268345, infra: 27, dataQuality: 28, dataUse: 36, totalScore: 91, status: "Model" },
+    { name: "Ledaho Health Post", type: "Health Post", phcu: "Genbera PHCU", woreda: "Tach Armacho", id: "1072911", lat: 12.7504780, lng: 37.3311257, infra: 29, dataQuality: 28, dataUse: 39, totalScore: 96, status: "Model" },
+    { name: "Angereb Health Post", type: "Health Post", phcu: "Genbera PHCU", woreda: "Tach Armacho", id: "1072900", lat: 12.7284500, lng: 37.3145200, infra: 26, dataQuality: 26, dataUse: 34, totalScore: 86, status: "Candidate" },
+    { name: "Meka Health Post", type: "Health Post", phcu: "Genbera PHCU", woreda: "Tach Armacho", id: "1072912", lat: 12.7641200, lng: 37.3489100, infra: 25, dataQuality: 25, dataUse: 33, totalScore: 83, status: "Candidate" }
+  ];
+
+  var markerLookup = {};
+
+  var mapContainer = document.getElementById("map");
+  mapContainer.innerHTML = "";
+  mapContainer.className = "";
+  mapContainer.removeAttribute("style");
+  var map = L.map("map").setView([12.95, 37.28], 10);
+
+  var streetLayer = L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+    { maxZoom: 19, attribution: "Tiles Esri | Tach Armacho IR Dashboard" }
+  ).addTo(map);
+
+  var topoLayer = L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
+    { maxZoom: 19, attribution: "Tiles Esri" }
+  );
+
+  var satelliteLayer = L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    { maxZoom: 19, attribution: "Tiles Esri" }
+  );
+
+  L.control.layers({
+    "Street Map": streetLayer,
+    "Topographic Map": topoLayer,
+    "Satellite Imagery": satelliteLayer
+  }).addTo(map);
+
+  var markersLayer = L.layerGroup().addTo(map);
+
+  var legend = L.control({ position: "bottomright" });
+  legend.onAdd = function () {
+    var div = L.DomUtil.create("div", "legend");
+    div.innerHTML =
+      '<div style="font-weight:700;margin-bottom:4px;">IR Classification</div>' +
+      '<div class="legend-item"><span class="dot" style="background:#16a34a"></span> Model (>= 90%)</div>' +
+      '<div class="legend-item"><span class="dot" style="background:#f59e0b"></span> Candidate (65-89%)</div>' +
+      '<div class="legend-item"><span class="dot" style="background:#dc2626"></span> Emerging (< 65%)</div>' +
+      '<div style="margin-top:5px;font-size:0.74rem;color:#94a3b8;">Large pin = HC / PHCU | Small pin = Health Post</div>';
+    return div;
+  };
+  legend.addTo(map);
+
+  function classifyStatus(rawStatus, score) {
+    var s = String(rawStatus || "").trim();
+    if (s) {
+      if (s.toLowerCase().indexOf("model") !== -1) return "Model";
+      if (s.toLowerCase().indexOf("cand") !== -1) return "Candidate";
+      if (s.toLowerCase().indexOf("emerg") !== -1) return "Emerging";
+      return s;
+    }
+    if (!isNaN(score)) {
+      if (score >= 90) return "Model";
+      if (score >= 65) return "Candidate";
+      return "Emerging";
+    }
+    return "Unscored";
+  }
+
+  function getStatusColor(status) {
+    if (status === "Model") return "#16a34a";
+    if (status === "Candidate") return "#f59e0b";
+    if (status === "Emerging") return "#dc2626";
+    return "#64748b";
+  }
+
+  function populateDropdowns() {
+    var phcuSelect = document.getElementById("phcuFilter");
+    var typeSelect = document.getElementById("typeFilter");
+
+    var groupMap = {};
+    var typeMap = {};
+    facilitiesData.forEach(function (f) {
+      var g = f.phcu || f.woreda;
+      if (g) groupMap[g] = true;
+      if (f.type) typeMap[f.type] = true;
+    });
+    var groups = Object.keys(groupMap).sort();
+    var types = Object.keys(typeMap).sort();
+
+    phcuSelect.innerHTML = '<option value="ALL">All PHCUs / Woredas (' + groups.length + ')</option>';
+    groups.forEach(function (g) {
+      var opt = document.createElement("option");
+      opt.value = g;
+      opt.textContent = g;
+      phcuSelect.appendChild(opt);
+    });
+
+    typeSelect.innerHTML = '<option value="ALL">All Facility Types (' + types.length + ')</option>';
+    types.forEach(function (t) {
+      var opt = document.createElement("option");
+      opt.value = t;
+      opt.textContent = t;
+      typeSelect.appendChild(opt);
+    });
+  }
+
+  function getFilteredData() {
+    var phcuVal = document.getElementById("phcuFilter").value;
+    var typeVal = document.getElementById("typeFilter").value;
+    var statusVal = document.getElementById("statusFilter").value;
+    var query = document.getElementById("searchInput").value.trim().toLowerCase();
+
+    return facilitiesData.filter(function (fac) {
+      var st = classifyStatus(fac.status, fac.totalScore);
+      var groupVal = fac.phcu || fac.woreda;
+      if (phcuVal !== "ALL" && groupVal !== phcuVal) return false;
+      if (typeVal !== "ALL" && fac.type !== typeVal) return false;
+      if (statusVal !== "ALL" && st !== statusVal) return false;
+      if (query) {
+        var hay = (fac.name + " " + (fac.phcu || "") + " " + fac.woreda + " " + fac.id + " " + fac.type).toLowerCase();
+        if (hay.indexOf(query) === -1) return false;
+      }
+      return true;
+    });
+  }
+
+  function updateDashboardAndMap() {
+    var filtered = getFilteredData();
+    markersLayer.clearLayers();
+    markerLookup = {};
+
+    var mappedCount = 0;
+    var modelCount = 0, candCount = 0, emergCount = 0;
+    var scoreSum = 0, scoreN = 0;
+    var infraSum = 0, infraN = 0, dqSum = 0, dqN = 0, duSum = 0, duN = 0;
+
+    var bounds = [];
+    var coordCount = {};
+    var tbody = document.getElementById("facilityTableBody");
+    tbody.innerHTML = "";
+
+    filtered.forEach(function (fac, idx) {
+      var statusLabel = classifyStatus(fac.status, fac.totalScore);
+      var color = getStatusColor(statusLabel);
+
+      if (statusLabel === "Model") modelCount++;
+      else if (statusLabel === "Candidate") candCount++;
+      else if (statusLabel === "Emerging") emergCount++;
+
+      if (!isNaN(fac.totalScore)) { scoreSum += fac.totalScore; scoreN++; }
+      if (!isNaN(fac.infra)) { infraSum += fac.infra; infraN++; }
+      if (!isNaN(fac.dataQuality)) { dqSum += fac.dataQuality; dqN++; }
+      if (!isNaN(fac.dataUse)) { duSum += fac.dataUse; duN++; }
+
+      var hasCoords = !isNaN(fac.lat) && !isNaN(fac.lng);
+
+      var tr = document.createElement("tr");
+      tr.innerHTML =
+        "<td><strong>" + fac.name + "</strong>" +
+        '<span class="sub-meta">' + (fac.phcu || fac.woreda) + (hasCoords ? "" : " | No GPS") + "</span></td>" +
+        "<td>" + (fac.type || "-") + "</td>" +
+        "<td><strong>" + (!isNaN(fac.totalScore) ? fac.totalScore + "%" : "-") + "</strong></td>" +
+        '<td><span class="badge" style="background:' + color + '">' + statusLabel + "</span></td>";
+
+      tr.addEventListener("click", function () {
+        if (hasCoords && markerLookup[idx]) {
+          map.setView(markerLookup[idx].getLatLng(), 14);
+          markerLookup[idx].openPopup();
+        }
+      });
+      tbody.appendChild(tr);
+
+      if (hasCoords) {
+        mappedCount++;
+        var key = fac.lat.toFixed(5) + "_" + fac.lng.toFixed(5);
+        coordCount[key] = (coordCount[key] || 0) + 1;
+        var offset = (coordCount[key] - 1) * 0.0012;
+        var plotLat = fac.lat + offset;
+        var plotLng = fac.lng + offset;
+
+        var tLower = String(fac.type).toLowerCase();
+        var isMajor = (tLower === "hc" || tLower === "phcu" || tLower === "health center" || tLower === "hos" || tLower === "hospital");
+        var marker = L.circleMarker([plotLat, plotLng], {
+          radius: isMajor ? 9.5 : 6.5,
+          fillColor: color,
+          color: "#ffffff",
+          weight: 2,
+          opacity: 1,
+          fillOpacity: 0.92
+        });
+
+        marker.bindTooltip(
+          "<strong>" + fac.name + "</strong> - IR Score: <b>" + (!isNaN(fac.totalScore) ? fac.totalScore + "%" : "N/A") + "</b> (" + statusLabel + ")",
+          { direction: "top", offset: [0, -5] }
+        );
+
+        marker.bindPopup(
+          '<div class="ir-popup">' +
+          "<h3>" + fac.name + "</h3>" +
+          '<span class="badge" style="background:' + color + '">' + statusLabel + "</span>" +
+          '<div class="ir-grid">' +
+          '<span class="label">Facility Type:</span><span class="val">' + (fac.type || "-") + "</span>" +
+          '<span class="label">PHCU / Woreda:</span><span class="val">' + (fac.phcu || fac.woreda || "-") + "</span>" +
+          '<span class="label">MFR ID:</span><span class="val">' + (fac.id || "-") + "</span>" +
+          '<span class="label">HIS Structure (30):</span><span class="val">' + (!isNaN(fac.infra) ? fac.infra : "-") + "</span>" +
+          '<span class="label">Data Quality (30):</span><span class="val">' + (!isNaN(fac.dataQuality) ? fac.dataQuality : "-") + "</span>" +
+          '<span class="label">Data Use (40):</span><span class="val">' + (!isNaN(fac.dataUse) ? fac.dataUse : "-") + "</span>" +
+          "</div>" +
+          '<div class="ir-total"><span>Total IR Score</span><span style="color:' + color + '">' +
+          (!isNaN(fac.totalScore) ? fac.totalScore + "%" : "N/A") + "</span></div></div>"
+        );
+
+        marker.addTo(markersLayer);
+        markerLookup[idx] = marker;
+        bounds.push([plotLat, plotLng]);
+      }
+    });
+
+    var total = filtered.length;
+    var assessed = modelCount + candCount + emergCount;
+    document.getElementById("kpiTotal").textContent = total;
+    document.getElementById("kpiMapped").textContent = mappedCount + " mapped on GIS";
+    document.getElementById("kpiMean").textContent = scoreN > 0 ? (scoreSum / scoreN).toFixed(1) + "%" : "-";
+    document.getElementById("kpiSubMeans").textContent =
+      "HIS: " + (infraN ? (infraSum / infraN).toFixed(1) : "-") +
+      " | DQ: " + (dqN ? (dqSum / dqN).toFixed(1) : "-") +
+      " | DU: " + (duN ? (duSum / duN).toFixed(1) : "-");
+
+    document.getElementById("kpiModel").textContent = modelCount;
+    document.getElementById("kpiModelPct").textContent = assessed ? ((modelCount / assessed) * 100).toFixed(1) + "% of assessed" : "0%";
+    document.getElementById("kpiCand").textContent = candCount;
+    document.getElementById("kpiCandPct").textContent = assessed ? ((candCount / assessed) * 100).toFixed(1) + "% of assessed" : "0%";
+    document.getElementById("kpiEmerg").textContent = emergCount;
+    document.getElementById("kpiEmergPct").textContent = assessed ? ((emergCount / assessed) * 100).toFixed(1) + "% of assessed" : "0%";
+    document.getElementById("kpiModelRate").textContent = assessed ? ((modelCount / assessed) * 100).toFixed(1) + "%" : "0%";
+
+    document.getElementById("barModel").style.width = assessed ? ((modelCount / assessed) * 100) + "%" : "0%";
+    document.getElementById("barCand").style.width = assessed ? ((candCount / assessed) * 100) + "%" : "0%";
+    document.getElementById("barEmerg").style.width = assessed ? ((emergCount / assessed) * 100) + "%" : "0%";
+
+    if (bounds.length > 0) {
+      map.fitBounds(bounds, { padding: [35, 35], maxZoom: 13 });
+    }
+  }
+
+  document.getElementById("fileInput").addEventListener("change", function (e) {
+    var file = e.target.files[0];
+    if (!file) return;
+
+    var reader = new FileReader();
+    reader.onload = function (evt) {
+      var workbook = XLSX.read(evt.target.result, { type: "binary" });
+      var sheetName = workbook.SheetNames.indexOf("UoG_CBMP_IR assesment") !== -1
+        ? "UoG_CBMP_IR assesment"
+        : workbook.SheetNames[0];
+
+      var rawRows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: "" });
+      var parsed = [];
+
+      var headerRowIdx = -1;
+      for (var i = 0; i < Math.min(10, rawRows.length); i++) {
+        var rowStr = rawRows[i].map(function (c) { return String(c).toLowerCase(); }).join(" ");
+        if ((rowStr.indexOf("institution") !== -1 || rowStr.indexOf("facility") !== -1 || rowStr.indexOf("name") !== -1) &&
+            (rowStr.indexOf("lat") !== -1 || rowStr.indexOf("woreda") !== -1 || rowStr.indexOf("zone") !== -1 || rowStr.indexOf("score") !== -1)) {
+          headerRowIdx = i;
+          break;
+        }
+      }
+
+      if (headerRowIdx !== -1) {
+        var headers = rawRows[headerRowIdx].map(function (h) { return String(h).trim().toLowerCase(); });
+        var subHeaders = (rawRows[headerRowIdx + 1] || []).map(function (h) { return String(h).trim().toLowerCase(); });
+
+        var findIdx = function (terms) {
+          var idx = -1;
+          for (var t = 0; t < terms.length; t++) {
+            idx = headers.findIndex(function (h) { return h.indexOf(terms[t]) !== -1; });
+            if (idx !== -1) return idx;
+          }
+          for (var t2 = 0; t2 < terms.length; t2++) {
+            idx = subHeaders.findIndex(function (h) { return h.indexOf(terms[t2]) !== -1; });
+            if (idx !== -1) return idx;
+          }
+          return -1;
+        };
+
+        var nameIdx = findIdx(["institution", "facility", "name", "organization"]);
+        var typeIdx = findIdx(["type"]);
+        var woredaIdx = findIdx(["woreda", "zone", "district"]);
+        var latIdx = findIdx(["latitude", "lat"]);
+        var lngIdx = findIdx(["longitude", "long", "lon"]);
+        var idIdx = findIdx(["id"]);
+        var infraIdx = findIdx(["infrastructure", "his", "structure"]);
+        var dqIdx = findIdx(["quality", "dq"]);
+        var duIdx = findIdx(["use", "du"]);
+        var totalIdx = findIdx(["total", "overall", "ir score", "score"]);
+        var statusIdx = findIdx(["status", "classification", "category", "level"]);
+
+        var hasSub = subHeaders.some(function (s) { return s.indexOf("30") !== -1 || s.indexOf("40") !== -1 || s.indexOf("score") !== -1; });
+        var startRow = hasSub ? headerRowIdx + 2 : headerRowIdx + 1;
+
+        for (var r = startRow; r < rawRows.length; r++) {
+          var row = rawRows[r];
+          var name = nameIdx !== -1 ? String(row[nameIdx] || "").trim() : "";
+          if (!name) continue;
+
+          var lat = latIdx !== -1 ? parseFloat(row[latIdx]) : NaN;
+          var lng = lngIdx !== -1 ? parseFloat(row[lngIdx]) : NaN;
+          var infra = infraIdx !== -1 ? parseFloat(row[infraIdx]) : NaN;
+          var dq = dqIdx !== -1 ? parseFloat(row[dqIdx]) : NaN;
+          var du = duIdx !== -1 ? parseFloat(row[duIdx]) : NaN;
+          var total = totalIdx !== -1 ? parseFloat(row[totalIdx]) : NaN;
+
+          if (isNaN(total) && !isNaN(infra) && !isNaN(dq) && !isNaN(du)) {
+            total = Math.round((infra + dq + du) * 10) / 10;
+          }
+
+          parsed.push({
+            name: name,
+            type: typeIdx !== -1 ? String(row[typeIdx] || "").trim() : "",
+            phcu: woredaIdx !== -1 ? String(row[woredaIdx] || "").trim() : "Uploaded Sheet",
+            woreda: woredaIdx !== -1 ? String(row[woredaIdx] || "").trim() : "Uploaded Sheet",
+            id: idIdx !== -1 ? String(row[idIdx] || "").trim() : "",
+            lat: lat,
+            lng: lng,
+            infra: infra,
+            dataQuality: dq,
+            dataUse: du,
+            totalScore: total,
+            status: statusIdx !== -1 ? String(row[statusIdx] || "").trim() : ""
+          });
+        }
+      }
+
+      if (parsed.length > 0) {
+        facilitiesData = parsed;
+        document.getElementById("dashTitle").textContent = "IR Performance Dashboard - " + file.name;
+        populateDropdowns();
+        updateDashboardAndMap();
+      } else {
+        alert("Could not detect facility rows in this file.");
+      }
+    };
+    reader.readAsBinaryString(file);
+  });
+
+  document.getElementById("exportCsvBtn").addEventListener("click", function () {
+    var filtered = getFilteredData();
+    var rows = [["Facility Name", "Type", "PHCU", "Woreda", "MFR ID", "HIS Structure", "Data Quality", "Data Use", "Total IR Score", "IR Status", "Latitude", "Longitude"]];
+    filtered.forEach(function (f) {
+      rows.push([
+        f.name, f.type, f.phcu || "", f.woreda, f.id,
+        isNaN(f.infra) ? "" : f.infra,
+        isNaN(f.dataQuality) ? "" : f.dataQuality,
+        isNaN(f.dataUse) ? "" : f.dataUse,
+        isNaN(f.totalScore) ? "" : f.totalScore,
+        classifyStatus(f.status, f.totalScore),
+        isNaN(f.lat) ? "" : f.lat,
+        isNaN(f.lng) ? "" : f.lng
+      ]);
+    });
+    var csvContent = "data:text/csv;charset=utf-8," + rows.map(function (e) {
+      return e.map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(",");
+    }).join("\n");
+    var link = document.createElement("a");
+    link.setAttribute("href", encodeURI(csvContent));
+    link.setAttribute("download", "Tach_Armacho_IR_Dashboard.csv");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  });
+
+  document.getElementById("phcuFilter").addEventListener("change", updateDashboardAndMap);
+  document.getElementById("typeFilter").addEventListener("change", updateDashboardAndMap);
+  document.getElementById("statusFilter").addEventListener("change", updateDashboardAndMap);
+  document.getElementById("searchInput").addEventListener("input", updateDashboardAndMap);
+
+  populateDropdowns();
+  updateDashboardAndMap();
+  window.addEventListener("load", function () { setTimeout(function () { map.invalidateSize(true); }, 300); });
+  window.addEventListener("resize", function () { map.invalidateSize(true); });
+</script>
+
+</body></html>
